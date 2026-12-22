@@ -1,0 +1,53 @@
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { catchError, Observable, throwError, timeout } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { SessionService } from '../auth/session.service';
+import { ApiFailure } from './api.types';
+
+@Injectable({ providedIn: 'root' })
+export class ApiClientService {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(SessionService);
+
+  get<T>(path: string, query?: Record<string, string>): Observable<T> {
+    return this.request<T>('GET', environment.ehrApiUrl, path, undefined, query);
+  }
+
+  post<T>(path: string, body: unknown = {}): Observable<T> {
+    return this.request<T>('POST', environment.ehrApiUrl, path, body);
+  }
+
+  authPost<T>(path: string, body: unknown): Observable<T> {
+    return this.request<T>('POST', environment.authApiUrl, path, body, undefined, false);
+  }
+
+  private request<T>(method: 'GET' | 'POST', baseUrl: string, path: string, body?: unknown, query?: Record<string, string>, authenticated = true): Observable<T> {
+    const session = this.session.get();
+    let headers = new HttpHeaders({ Accept: 'application/json' });
+    if (authenticated && session) headers = headers.set('Authorization', `${session.tokenType} ${session.accessToken}`);
+
+    return this.http.request<T>(method, `${baseUrl}${path}`, {
+      body,
+      headers,
+      params: query,
+    }).pipe(
+      timeout(environment.requestTimeoutMs),
+      catchError((error: unknown) => throwError(() => this.toFailure(error))),
+    );
+  }
+
+  private toFailure(error: unknown): ApiFailure {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) return { status: 0, code: 'offline', message: 'The service is unreachable.' };
+      if (error.status === 401 || error.status === 403) {
+        this.session.clear();
+        return { status: error.status, code: 'unauthorized', message: 'Your session is no longer valid.' };
+      }
+      if (error.status >= 500) return { status: error.status, code: 'server', message: 'The service could not complete the request.' };
+      return { status: error.status, code: 'unknown', message: 'The request could not be completed.' };
+    }
+    if (error instanceof Error && error.name === 'TimeoutError') return { status: 0, code: 'timeout', message: 'The request timed out.' };
+    return { status: 0, code: 'unknown', message: 'An unexpected request error occurred.' };
+  }
+}

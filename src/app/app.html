@@ -1,8 +1,187 @@
-<main class="starter">
-  <section class="card">
-    <p class="eyebrow">ANGULAR STARTER</p>
-    <h1>{{ title }}</h1>
-    <p>Your simple Angular application is ready.</p>
-    <a href="https://angular.dev" target="_blank" rel="noreferrer">Learn Angular</a>
-  </section>
-</main>
+@if (showAuthPortal) {
+  <app-auth-portal [mode]="authPortalMode" [closable]="authPortalMode === 'change'" (authenticated)="handleAuthenticated()" (closed)="closeAuthPortal()" />
+} @else {
+<div class="portal-shell">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="PHR Ultra home">
+      <img src="/icon-dark.png" alt="" />
+    </a>
+
+    <form class="search" (submit)="$event.preventDefault()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      <input type="search" aria-label="Search appointments or doctors" placeholder="Search your appointments or doctors..." />
+      <button type="submit">Search</button>
+    </form>
+
+    <div class="top-actions">
+      <button class="icon-button" type="button" aria-label="Notifications">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+        <span class="notice-dot"></span>
+      </button>
+      <button class="icon-button" type="button" aria-label="Messages">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z"/><path d="M8 9h8M8 13h5"/></svg>
+      </button>
+      <button class="profile-menu" type="button" [attr.aria-label]="dashboard.patientName + ' profile menu'" (click)="openChangePassword()">
+        <span class="profile-avatar"><img src="/med-portraits.webp" alt="" /></span>
+        <span class="profile-copy"><strong>{{ dashboard.patientName }}</strong><small>Patient portal</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="rail" aria-label="Dashboard sections">
+    @for (item of navItems; track item.label) {
+      <button class="rail-button" [class.active]="item.active" type="button" [attr.aria-label]="item.label">
+        @switch (item.icon) {
+          @case ('grid') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg> }
+          @case ('calendar') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M7 14h3M14 14h3M7 17h3"/></svg> }
+          @case ('chat') { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z"/><path d="M8 9h8M8 13h5"/></svg> }
+          @case ('plus') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg> }
+          @case ('chart') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 16v-4M12 16V8M17 16v-6"/></svg> }
+          @case ('file') { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg> }
+        }
+      </button>
+    }
+  </aside>
+
+  <main class="dashboard">
+    <aside class="patient-column">
+      <section class="patient-card">
+        <span class="patient-photo"><img src="/med-portraits.webp" [alt]="dashboard.patientName" /></span>
+        <h1>{{ dashboard.patientName }}</h1>
+        <div class="patient-stats">
+          <div><span class="stat-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7M5 5l14 14"/></svg></span><span><small>Gender</small><strong>{{ dashboard.gender }}</strong></span></div>
+          <div><span class="stat-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7"/></svg></span><span><small>Age</small><strong>{{ dashboard.age }}</strong></span></div>
+          <div><span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16M8 8h8M8 12h8M8 16h8"/></svg></span><span><small>Height</small><strong>{{ dashboard.height }}</strong></span></div>
+          <div><span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 3S5 11 5 16a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg></span><span><small>Blood type</small><strong>{{ dashboard.bloodType }}</strong></span></div>
+        </div>
+        <button class="profile-button" type="button">View my profile</button>
+      </section>
+
+      <section class="appointment-card">
+        <div class="section-heading">
+          <h2>Appointment history</h2>
+          <button type="button">See all <span>›</span></button>
+        </div>
+        <div class="appointments">
+          @for (appointment of appointments; track appointment.doctor) {
+            <button class="appointment-row" type="button">
+              <span class="doctor-icon">
+                @if (appointment.type === 'lungs') { <svg viewBox="0 0 24 24"><path d="M12 3v8M12 11c-2-4-6-4-7 0v7c0 2 2 3 4 2l3-4M12 11c2-4 6-4 7 0v7c0 2-2 3-4 2l-3-4"/></svg> }
+                @else if (appointment.type === 'dentist') { <svg viewBox="0 0 24 24"><path d="M7 3c-3 0-4 3-3 6 1 4 2 9 4 9 2 0 1-7 4-7s2 7 4 7c2 0 3-5 4-9 1-3 0-6-3-6-2 0-3 1-5 1S9 3 7 3z"/></svg> }
+                @else { <svg viewBox="0 0 24 24"><path d="M12 21s-7-4-7-10V5l7-2 7 2v6c0 6-7 10-7 10z"/><path d="M12 7v8M8 11h8"/></svg> }
+              </span>
+              <span class="appointment-copy"><small>{{ appointment.specialty }}</small><strong>{{ appointment.doctor }}</strong><span>{{ appointment.time }}</span></span>
+              <svg class="row-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+          }
+        </div>
+      </section>
+    </aside>
+
+    <div class="insights-column">
+      <section class="activity-grid" aria-label="My activity">
+        <article class="activity-card featured">
+          <span class="activity-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c-5 0-9-4-9-9z"/><path d="M12 3c0 5 4 9 9 9"/></svg></span>
+          <span><small>Sleep</small><strong>{{ dashboard.sleep }}</strong></span>
+        </article>
+        <article class="activity-card">
+          <span class="activity-icon"><svg viewBox="0 0 24 24"><path d="M12 3v3M8 6h8M9 6l-4 5c-2 3 1 7 4 7h6c3 0 6-4 4-7l-4-5"/></svg></span>
+          <span><small>Weight</small><strong>{{ dashboard.weight }}</strong></span>
+        </article>
+        <article class="activity-card">
+          <span class="activity-icon"><svg viewBox="0 0 24 24"><path d="M8 21V10M16 21V10M6 10h4M14 10h4M8 10c-2-2-2-5 0-7M16 10c2-2 2-5 0-7"/></svg></span>
+          <span><small>Steps</small><strong>{{ dashboard.steps }}</strong></span>
+        </article>
+        <article class="activity-card">
+          <span class="activity-icon"><svg viewBox="0 0 24 24"><path d="M13 2S7 9 7 14a5 5 0 0 0 10 0c0-3-4-7-4-12z"/><path d="M13 11c2 2 2 5 0 7"/></svg></span>
+          <span><small>Burn</small><strong>{{ dashboard.burn }}</strong></span>
+        </article>
+      </section>
+
+      <div class="lower-grid">
+        <section class="charts-card">
+          <article class="chart-section">
+            <div class="chart-heading"><div><h2><button type="button">Glucose <span>›</span></button></h2><p>Today: avg. {{ dashboard.glucoseAverage }}</p></div></div>
+            <div class="chart glucose-chart">
+              <div class="axis"><span>300</span><span>200</span><span>100</span></div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Glucose trend, average 211 milligrams per deciliter">
+                <defs><linearGradient id="glucoseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#70b3dc" stop-opacity=".25"/><stop offset="1" stop-color="#70b3dc" stop-opacity="0"/></linearGradient></defs>
+                <path class="area" [attr.d]="glucoseAreaPath"/>
+                <path class="glucose-line" [attr.d]="dashboard.glucosePath"/>
+              </svg>
+            </div>
+          </article>
+          <article class="chart-section">
+            <div class="chart-heading"><div><h2><button type="button">Heart rate <span>›</span></button></h2><p>Today: avg. {{ dashboard.heartRateAverage }}</p></div></div>
+            <div class="chart heart-chart">
+              <div class="axis"><span>100</span><span>80</span><span>75</span></div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Heart rate trend, average 80 beats per minute">
+                <path [attr.d]="dashboard.heartRatePath"/>
+              </svg>
+            </div>
+          </article>
+          <article class="chart-section oxygen-section">
+            <div class="chart-heading"><div><h2><button type="button">Oxygen <span>›</span></button></h2><p>Today: avg. {{ dashboard.oxygenAverage }}</p></div></div>
+            <div class="chart oxygen-chart">
+              <div class="axis"><span>100%</span><span>99%</span><span>98%</span></div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Oxygen trend, average 99 percent">
+                <path [attr.d]="dashboard.oxygenPath"/>
+              </svg>
+            </div>
+          </article>
+        </section>
+
+        <section class="body-card">
+          <div class="body-heading"><h2>Body info</h2><button type="button" aria-label="About body information">•••</button></div>
+          <div class="body-tabs" role="tablist" aria-label="Body systems">
+            @for (tab of bodyTabs; track tab.name; let i = $index) {
+              <button type="button" role="tab" [id]="'body-tab-' + i" [class.active]="selectedBodyTab === i" [attr.aria-selected]="selectedBodyTab === i" [attr.tabindex]="selectedBodyTab === i ? 0 : -1" aria-controls="body-panel" (click)="selectBodyTab(i)" (keydown)="handleBodyTabKey($event, i)">{{ tab.name }}</button>
+            }
+          </div>
+          <div class="body-visual" id="body-panel" role="tabpanel" [attr.aria-labelledby]="'body-tab-' + selectedBodyTab">
+            <svg class="body-silhouette" viewBox="0 0 360 520" [attr.aria-label]="'Illustration of the ' + bodyTabs[selectedBodyTab].name.toLowerCase() + ' view'" role="img">
+              <defs>
+                <linearGradient id="body-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#83b9e2" stop-opacity=".54"/><stop offset="1" stop-color="#91bbdf" stop-opacity=".17"/></linearGradient>
+                <linearGradient id="scan" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#79b6e6" stop-opacity=".24"/><stop offset="1" stop-color="#e4f3fd" stop-opacity="0"/></linearGradient>
+                <linearGradient id="scan-line"><stop stop-color="#9ac9eb" stop-opacity="0"/><stop offset=".5" stop-color="#83b7de"/><stop offset="1" stop-color="#9ac9eb" stop-opacity="0"/></linearGradient>
+                <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a7ddf1" stop-opacity=".14"/><stop offset="1" stop-color="#61b8e1"/></linearGradient>
+              </defs>
+              <ellipse cx="180" cy="484" rx="155" ry="25" fill="#f8fbfd" fill-opacity=".27" stroke="url(#ground)" stroke-width="1.5" stroke-dasharray="4 2"/>
+              <path class="anatomy-body" d="M180 11 C168 11 161 21 161 34 C156 36 157 47 163 53 L165 68 C161 75 150 82 139 88 C126 95 122 103 120 121 C117 141 110 150 107 164 C103 180 97 196 96 212 C95 224 89 238 87 249 C85 259 86 278 90 281 C93 282 94 267 97 259 C99 251 102 248 104 255 C108 264 113 263 110 253 L104 237 C111 220 122 201 128 183 C132 171 136 155 138 139 C142 150 147 167 146 183 C146 199 139 216 137 237 C133 260 136 285 139 308 C143 335 145 349 141 362 C137 377 135 391 139 414 L145 451 C147 466 139 472 130 482 C124 489 129 493 140 493 C150 494 151 488 158 485 C164 483 161 470 162 457 L164 419 C168 389 163 375 164 359 C170 333 173 309 177 282 L180 255 L183 282 C187 309 190 333 196 359 C197 375 192 389 196 419 L198 457 C199 470 196 483 202 485 C209 488 210 494 220 493 C231 493 236 489 230 482 C221 472 213 466 215 451 L221 414 C225 391 223 377 219 362 C215 349 217 335 221 308 C224 285 227 260 223 237 C221 216 214 199 214 183 C213 167 218 150 222 139 C224 155 228 171 232 183 C238 201 249 220 256 237 L250 253 C247 263 252 264 256 255 C258 248 261 251 263 259 C266 267 267 282 270 281 C274 278 275 259 273 249 C271 238 265 224 264 212 C263 196 257 180 253 164 C250 150 243 141 240 121 C238 103 234 95 221 88 C210 82 199 75 195 68 L197 53 C203 47 204 36 199 34 C199 21 192 11 180 11Z" fill="url(#body-fill)" stroke="#9bc9e8" stroke-width="1.45"/>
+              @switch (selectedBodyTab) {
+                @case (0) {
+                  <g class="lungs" fill="#65aade" fill-opacity=".30"><path d="M176 53h8l-1 34 14 16-5 5-12-15-11 15-6-4 14-17Z"/><path d="M168 82c-15 0-32 18-31 40 0 14 9 19 18 14 13-6 20-17 20-36 0-11-1-17-7-18Zm24 0c15 0 32 18 31 40 0 14-9 19-18 14-13-6-20-17-20-36 0-11 1-17 7-18Z"/></g>
+                }
+                @case (1) {
+                  <g class="skeleton" fill="none" stroke="#649fd1" stroke-width="5" stroke-linecap="round" opacity=".5"><path d="M180 72v170m-42-116 42-26 42 26m-83 3-16 65m98-65 16 65m-57 47-21 51-7 142m28-193 21 51 7 142"/><path d="M155 129q25 22 50 0m-50 18q25 22 50 0m-50 18q25 22 50 0m-50 18q25 22 50 0" stroke-width="3"/></g>
+                }
+                @case (2) {
+                  <path class="muscles" d="M143 112q10-20 32-17v28q-12 14-31 8Zm74 0q-10-20-32-17v28q12 14 31 8Zm-59 117q15 20 13 55l-17 67q-13-39-10-79Zm44 0q-15 20-13 55l17 67q13-39 10-79Z" fill="#65aade" opacity=".40"/>
+                }
+                @case (3) {
+                  <g class="nervous-system" fill="none" stroke="#649fd1" stroke-width="2.5" opacity=".58"><ellipse cx="180" cy="35" rx="13" ry="15" fill="#86bce2"/><path d="M180 48v201l-20 70-8 123m28-193 20 70 8 123m-28-335-41 21-27 104m68-125 41 21 27 104m-68-70-25 13m25 6 25 13"/></g>
+                }
+              }
+              <path d="M29 97h302l-32 94H61Z" fill="url(#scan)"/><path d="M29 97h302" stroke="url(#scan-line)"/>
+              @if (selectedBodyTab === 0) {
+                <g class="lung-markers"><circle cx="163" cy="112" r="24" fill="white" fill-opacity=".48"/><circle cx="163" cy="112" r="7" fill="#468fd8"/><circle cx="163" cy="112" r="2" fill="white"/><circle cx="200" cy="110" r="14" fill="white" fill-opacity=".28"/><circle cx="200" cy="110" r="5.5" fill="#468fd8"/><circle cx="200" cy="110" r="1.7" fill="white"/></g>
+              }
+            </svg>
+            <div class="oxygen-card">
+              <small>{{ bodyTabs[selectedBodyTab].title }}</small>
+              <strong>{{ bodyTabs[selectedBodyTab].change }}</strong>
+              <div><span>{{ bodyTabs[selectedBodyTab].label }}</span><b>{{ bodyTabs[selectedBodyTab].value }}</b></div>
+              @if (selectedBodyTab === 0) { <svg viewBox="0 0 42 42" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 8c10 0 15 12 7 18-5 4-11 0-8-5 2-4 8-4 9 0" opacity=".8"/><path d="M33 27c-5 9-19 8-22-2-2-6 4-10 8-6 3 3 1 8-3 8" opacity=".48"/><path d="M16 36C7 32 7 18 17 15c6-2 11 3 7 7" opacity=".56"/><path d="M5 21C7 12 18 8 25 14m-2-9c11 1 17 12 12 19" opacity=".35"/></g></svg> }
+            </div>
+            <div class="body-controls">
+              <button type="button" aria-label="Previous body system" (click)="selectBodyTab(selectedBodyTab - 1)">‹</button>
+              <button type="button" aria-label="Next body system" (click)="selectBodyTab(selectedBodyTab + 1)">›</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+}

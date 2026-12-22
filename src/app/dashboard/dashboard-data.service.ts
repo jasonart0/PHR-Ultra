@@ -1,0 +1,25 @@
+import { inject, Injectable } from '@angular/core';
+import { catchError, forkJoin, map, Observable, of } from 'rxjs';
+import { ApiFailure, DashboardPayload, SectionResult } from '../core/api/api.types';
+import { MaxCareApiService } from '../core/api/maxcare-api.service';
+
+@Injectable({ providedIn: 'root' })
+export class DashboardDataService {
+  private readonly api = inject(MaxCareApiService);
+
+  load(patientId: string): Observable<DashboardPayload> {
+    return forkJoin({
+      patient: this.section(this.api.patientInfo(patientId)),
+      vitals: this.section(this.api.patientVitals(patientId)),
+      vitalGraph: this.section(this.api.vitalGraph(patientId)),
+      appointments: this.section(this.api.appointmentDates(patientId)),
+    });
+  }
+
+  private section<T>(request: Observable<T>): Observable<SectionResult<T>> {
+    return request.pipe(
+      map((data) => ({ data, error: null })),
+      catchError((error: ApiFailure) => of({ data: null, error })),
+    );
+  }
+}
