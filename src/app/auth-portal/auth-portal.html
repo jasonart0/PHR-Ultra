@@ -29,7 +29,7 @@
         <button class="back" type="button" (click)="setMode('forgot')">← Change email</button>
         <div class="heading"><span>Verification</span><h1>Enter your code</h1><p>Use the one-time code sent to {{ emailForm.controls.email.value }}.</p></div>
         <form [formGroup]="otpForm" (ngSubmit)="verifyOtp()">
-          <label>Verification code<input class="otp" type="text" inputmode="numeric" formControlName="code" autocomplete="one-time-code" maxlength="8" placeholder="••••••" /></label>
+          <label>Verification code<input class="otp" type="text" formControlName="code" autocomplete="one-time-code" maxlength="20" placeholder="Enter code" /></label>
           <button class="primary" type="submit" [disabled]="busy">{{ busy ? 'Verifying…' : 'Verify code' }}</button>
           <button class="link" type="button" [disabled]="busy" (click)="requestOtp()">Send code again</button>
         </form>

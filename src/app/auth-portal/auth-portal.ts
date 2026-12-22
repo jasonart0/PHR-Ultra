@@ -1,6 +1,6 @@
 import { Component, EventEmitter, inject, Input, Output } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, take, timeout, TimeoutError } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { PasswordRecoveryService } from '../core/auth/password-recovery.service';
 
@@ -38,7 +38,7 @@ export class AuthPortal {
   });
 
   protected readonly otpForm = this.forms.nonNullable.group({
-    code: ['', [Validators.required, Validators.pattern(/^\d{4,8}$/)]],
+    code: ['', Validators.required],
   });
 
   protected readonly passwordForm = this.forms.nonNullable.group({
@@ -82,19 +82,31 @@ export class AuthPortal {
   }
 
   protected verifyOtp(): void {
-    if (this.otpForm.invalid || this.busy) {
+    const code = this.otpForm.controls.code.value.trim();
+    if (!code || this.busy) {
       this.otpForm.markAllAsTouched();
+      this.error = 'Enter the verification code from your email.';
       return;
     }
     this.startRequest();
-    this.recovery.verifyCode(this.emailForm.controls.email.value, this.otpForm.controls.code.value)
-      .pipe(finalize(() => this.busy = false)).subscribe({
+    this.recovery.verifyCode(this.emailForm.controls.email.value, code)
+      .pipe(
+        timeout({ first: 15_000 }),
+        take(1),
+        finalize(() => this.busy = false),
+      ).subscribe({
         next: (ticket) => {
-          this.resetTicket = ticket;
+          this.resetTicket = ticket ?? '';
           this.mode = 'reset';
-          this.notice = 'Code verified. Choose a new password.';
+          this.notice = ticket
+            ? 'Code verified. Choose a new password.'
+            : 'Code verified. The backend did not return a reset ticket.';
         },
-        error: () => this.error = 'The verification code is invalid or expired.',
+        error: (error: unknown) => {
+          this.error = error instanceof TimeoutError
+            ? 'The verification service did not respond. Please check your connection and try again.'
+            : 'The verification code is invalid, expired, or could not be verified.';
+        },
       });
   }
 
