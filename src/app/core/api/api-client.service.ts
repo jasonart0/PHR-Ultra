@@ -18,6 +18,10 @@ export class ApiClientService {
     return this.request<T>('POST', environment.ehrApiUrl, path, body);
   }
 
+  postForm<T>(path: string, body: FormData): Observable<T> {
+    return this.request<T>('POST', environment.ehrApiUrl, path, body);
+  }
+
   authPost<T>(path: string, body: unknown): Observable<T> {
     return this.request<T>('POST', environment.authApiUrl, path, body, undefined, false);
   }
@@ -54,6 +58,15 @@ export class ApiClientService {
       if (error.status === 401 || error.status === 403) {
         this.session.clear();
         return { status: error.status, code: 'unauthorized', message: backendMessage ?? 'Your session is no longer valid.' };
+      }
+      if (error.status === 429) {
+        const retryAfter = Number(error.headers.get('Retry-After'));
+        return {
+          status: error.status,
+          code: 'rate-limited',
+          message: backendMessage ?? 'Too many requests. Please wait before trying again.',
+          ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: Math.ceil(retryAfter) } : {}),
+        };
       }
       if (error.status >= 500) return { status: error.status, code: 'server', message: backendMessage ?? 'The service could not complete the request.' };
       return { status: error.status, code: 'unknown', message: backendMessage ?? 'The request could not be completed.' };

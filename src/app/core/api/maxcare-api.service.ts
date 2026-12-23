@@ -33,6 +33,12 @@ export class MaxCareApiService {
   labDirectors(orderId: string) { return this.api.get(`/phr/getLabRptOrderDir/${encodeURIComponent(orderId)}`); }
   labSourceVolume(orderId: string) { return this.api.get(`/phr/getLabRptOrderSourceVolume/${encodeURIComponent(orderId)}`); }
   messages(patientId: string, messageType = 'Inbox') { return this.api.get('/phr/getMessagesList', { patient_id: patientId, message_type: messageType }); }
+  saveMessage(body: unknown) {
+    const form = new FormData();
+    form.append('data', JSON.stringify(body));
+    form.append('attachments', 'null');
+    return this.api.postForm('/phr/savePatientMessage', form);
+  }
   messageDetail(patientId: string, messageId: string) { return this.api.post(`/phr/getPatientMessageDetail/${encodeURIComponent(patientId)}/${encodeURIComponent(messageId)}`); }
   messageAttachments(patientId: string, messageId: string) { return this.api.get(`/phr/getPatientMsgAttachments/${encodeURIComponent(patientId)}/${encodeURIComponent(messageId)}`); }
   chartSummary(patientId: string) { return this.api.get(`/encounter/getChartSummary/${encodeURIComponent(patientId)}`); }

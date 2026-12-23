@@ -1,4 +1,4 @@
-import { Component, DestroyRef, HostListener, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, HostListener, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -10,7 +10,7 @@ import { AuthPortal } from './auth-portal/auth-portal';
 import { AuthService } from './core/auth/auth.service';
 import { MaxCareApiService } from './core/api/maxcare-api.service';
 import { normalizeApiRows } from './core/api/api-normalizer';
-import { createAppointmentSaveRequest, ExistingAppointment } from './core/api/request-builders';
+import { createAppointmentSaveRequest, createMessageData, ExistingAppointment } from './core/api/request-builders';
 import { InsurancePolicy, normalizeInsurance, normalizePatientProfile, PatientProfile } from './profile/profile.models';
 
 type MainTab = 'Home' | 'Appointments' | 'Visits' | 'Lab Summary' | 'Messages' | 'Notifications' | 'Profile' | 'Settings' | 'Connected Apps' | 'Log';
@@ -31,6 +31,7 @@ export class App {
   private readonly forms = inject(FormBuilder);
   protected readonly session = inject(SessionService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   protected readonly title = 'PHR Ultra';
   protected selectedBodyTab = 0;
@@ -57,6 +58,9 @@ export class App {
   protected insuranceError = '';
   protected profileImageUrl = '';
   protected logView: 'activity' | 'login' = 'activity';
+  protected messageView: 'Inbox' | 'Sent' = 'Inbox';
+  protected messageComposerOpen = false;
+  protected messageSubmitting = false;
   private notificationReadIds = new Set<string>();
   protected appointmentRequestOpen = false;
   protected appointmentReview = false;
@@ -69,6 +73,10 @@ export class App {
     providerId: ['', Validators.required], locationId: ['', Validators.required], preferredDate: ['', Validators.required],
     preferredTime: ['', Validators.required], visitType: ['In-person' as 'In-person' | 'Televisit', Validators.required],
     reason: ['', [Validators.required, Validators.maxLength(500)]],
+  });
+  protected readonly messageForm = this.forms.nonNullable.group({
+    subject: ['', [Validators.required, Validators.maxLength(200)]],
+    body: ['', [Validators.required, Validators.maxLength(5000)]],
   });
   protected homeSummaries: Array<{ label: string; value: string }> = [];
 
@@ -122,10 +130,12 @@ export class App {
       next: (response) => {
         const latest = this.session.get();
         if (latest) this.session.set(this.auth.enrichSessionFromDetail(latest, response));
+        this.changeDetector.markForCheck();
       },
       error: (failure: { code?: string }) => {
         if (failure?.code === 'unauthorized') return;
         this.dashboardHasError = true;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -172,7 +182,7 @@ export class App {
     this.dashboardLoading = true;
     this.dashboardData.load(patientId, currentSession?.practiceId).pipe(
       takeUntilDestroyed(this.destroyRef),
-      finalize(() => this.dashboardLoading = false),
+      finalize(() => { this.dashboardLoading = false; this.changeDetector.markForCheck(); }),
     ).subscribe((payload) => {
       this.dashboard = mapDashboard(payload);
       this.dashboardHasError = Object.values(payload).some((section) => section.error !== null);
@@ -267,6 +277,7 @@ export class App {
       this.dashboard = emptyDashboardView;
       this.activeTab = 'Home';
       this.showAuthPortal = true;
+      this.changeDetector.markForCheck();
     };
     if (!current?.userId || !current.loginLogId) { finish(); return; }
     this.api.logoutAudit(current.userId, current.loginLogId).pipe(timeout({ first: 3_000 }), catchError(() => of(null))).subscribe({ complete: finish });
@@ -284,7 +295,7 @@ export class App {
       case 'Appointments': request = forkJoin({ detailed: this.api.appointments(session.patientId), dates: this.api.appointmentDates(session.patientId) }); break;
       case 'Visits': request = this.api.encounters(session.patientId, session.practiceId).pipe(catchError(() => this.api.chartSummary(session.patientId!))); break;
       case 'Lab Summary': request = this.api.labSummary(session.patientId); break;
-      case 'Messages': request = this.api.messages(session.patientId); break;
+      case 'Messages': request = this.api.messages(session.patientId, this.messageView); break;
       case 'Notifications':
         this.featureCards = this.buildNotificationCards();
         this.featureError = '';
@@ -310,7 +321,7 @@ export class App {
         this.featureError = error?.message || `Unable to load ${tab.toLowerCase()}.`;
         return of(null);
       }),
-      finalize(() => this.featureLoading = false),
+      finalize(() => { this.featureLoading = false; this.changeDetector.markForCheck(); }),
     ).subscribe((response) => {
       if (tab === 'Profile' && response && typeof response === 'object') {
         const data = response as { patient: unknown; insurance: unknown };
@@ -382,7 +393,7 @@ export class App {
     } else return;
     this.featureLoading = true;
     const settled = Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, request.pipe(catchError(() => of(null)))]));
-    forkJoin(settled).pipe(finalize(() => this.featureLoading = false), takeUntilDestroyed(this.destroyRef)).subscribe((sections) => {
+    forkJoin(settled).pipe(finalize(() => { this.featureLoading = false; this.changeDetector.markForCheck(); }), takeUntilDestroyed(this.destroyRef)).subscribe((sections) => {
       this.featureDetailTitle = card.title;
       this.featureDetailCards = Object.entries(sections).flatMap(([section, value]) => normalizeApiRows(value).map((row, index) => ({ ...this.toFeatureCard(row, index), id: undefined, title: section })));
       if (!this.featureDetailCards.length) this.featureError = 'No detail information is available for this record.';
@@ -413,7 +424,7 @@ export class App {
     this.appointmentReview = false;
     this.appointmentOptionsLoading = true;
     forkJoin({ providers: this.api.providers(session.practiceId), locations: this.api.locations(session.practiceId) }).pipe(
-      finalize(() => this.appointmentOptionsLoading = false), takeUntilDestroyed(this.destroyRef),
+      finalize(() => { this.appointmentOptionsLoading = false; this.changeDetector.markForCheck(); }), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: ({ providers, locations }) => {
         this.appointmentProviders = this.toOptions(providers, /provider_?id|\bid\b/i, /provider_?name|name/i);
@@ -443,7 +454,7 @@ export class App {
       { ...value, requestType: this.reschedulingAppointment ? 'reschedule' : 'new' },
     );
     this.appointmentSubmitting = true;
-    this.api.saveAppointment(body).pipe(finalize(() => this.appointmentSubmitting = false), takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.saveAppointment(body).pipe(finalize(() => { this.appointmentSubmitting = false; this.changeDetector.markForCheck(); }), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.appointmentRequestOpen = false;
         this.appointmentReview = false;
@@ -460,6 +471,57 @@ export class App {
     if (this.appointmentSubmitting) return;
     this.appointmentRequestOpen = false;
     this.appointmentReview = false;
+  }
+
+  protected switchMessageView(view: 'Inbox' | 'Sent'): void {
+    if (this.messageView === view && !this.featureError) return;
+    this.messageView = view;
+    this.messageComposerOpen = false;
+    this.loadFeatureTab('Messages');
+  }
+
+  protected openMessageComposer(): void {
+    const current = this.session.get();
+    if (!current?.providerId || !current.practiceId) {
+      this.featureError = 'A provider and practice are required before sending a message.';
+      return;
+    }
+    this.featureError = '';
+    this.featureNotice = '';
+    this.messageForm.reset({ subject: '', body: '' });
+    this.messageComposerOpen = true;
+  }
+
+  protected cancelMessageComposer(): void {
+    if (!this.messageSubmitting) this.messageComposerOpen = false;
+  }
+
+  protected submitMessage(): void {
+    const current = this.session.get();
+    if (this.messageForm.invalid) {
+      this.messageForm.markAllAsTouched();
+      this.featureError = 'Enter a subject and message before sending.';
+      return;
+    }
+    if (!current?.patientId || !current.userId || !current.providerId || !current.practiceId || this.messageSubmitting) return;
+    const value = this.messageForm.getRawValue();
+    const request = createMessageData(
+      current.patientId, current.userId, current.providerId, current.practiceId,
+      value.subject.trim(), value.body.trim(), current.userName || current.email || 'PHR user',
+    );
+    this.messageSubmitting = true;
+    this.featureError = '';
+    this.api.saveMessage(request).pipe(
+      finalize(() => { this.messageSubmitting = false; this.changeDetector.markForCheck(); }), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: () => {
+        this.messageComposerOpen = false;
+        this.messageView = 'Sent';
+        this.loadFeatureTab('Messages');
+        this.featureNotice = 'Your message was sent successfully.';
+      },
+      error: (failure: { message?: string }) => this.featureError = failure?.message || 'Your message could not be sent.',
+    });
   }
 
   private toOptions(response: unknown, idPattern: RegExp, labelPattern: RegExp): SelectionOption[] {
@@ -500,7 +562,7 @@ export class App {
     const current = this.session.get();
     if (!current?.patientId || this.profile?.id === current.patientId) return;
     this.api.patientInfo(current.patientId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (response) => { this.profile = normalizePatientProfile(response, current.email) ?? null; this.loadPatientImage(this.profile?.imagePath); },
+      next: (response) => { this.profile = normalizePatientProfile(response, current.email) ?? null; this.loadPatientImage(this.profile?.imagePath); this.changeDetector.markForCheck(); },
     });
   }
 
@@ -512,6 +574,7 @@ export class App {
         if (!blob.size || (!blob.type.startsWith('image/') && blob.type !== 'application/octet-stream')) return;
         this.profileImageUrl = URL.createObjectURL(blob);
         this.dashboard = { ...this.dashboard, patientImage: this.profileImageUrl };
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -562,6 +625,7 @@ export class App {
     this.showAuthPortal = false;
     this.authPortalMode = 'login';
     this.refreshDashboard();
+    this.changeDetector.markForCheck();
   }
 
   protected openChangePassword(): void {

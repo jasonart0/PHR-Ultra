@@ -1,4 +1,4 @@
-import { Component, EventEmitter, inject, Input, Output } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, EventEmitter, inject, Input, Output } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize, take, timeout, TimeoutError } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
@@ -18,6 +18,9 @@ export class AuthPortal {
   private readonly forms = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly recovery = inject(PasswordRecoveryService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private retryTimer?: ReturnType<typeof setInterval>;
 
   @Input() mode: AuthMode = 'login';
   @Input() closable = false;
@@ -29,6 +32,11 @@ export class AuthPortal {
   protected notice = '';
   protected resetTicket = '';
   protected showLoginPassword = false;
+  protected retryAfterSeconds = 0;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => { if (this.retryTimer) clearInterval(this.retryTimer); });
+  }
 
   protected readonly loginForm = this.forms.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -64,24 +72,29 @@ export class AuthPortal {
     }
     this.startRequest();
     const { email, password } = this.loginForm.getRawValue();
-    this.auth.login(email, password).pipe(finalize(() => this.busy = false)).subscribe({
+    this.auth.login(email, password).pipe(finalize(() => { this.busy = false; this.changeDetector.markForCheck(); })).subscribe({
       next: () => this.authenticated.emit(),
       error: (failure: ApiFailure) => this.error = failure.message || 'Login could not be completed.',
     });
   }
 
   protected requestOtp(): void {
-    if (this.emailForm.invalid || this.busy) {
+    if (this.emailForm.invalid || this.busy || this.retryAfterSeconds > 0) {
       this.emailForm.markAllAsTouched();
       return;
     }
     this.startRequest();
-    this.recovery.requestReset(this.emailForm.controls.email.value).pipe(finalize(() => this.busy = false)).subscribe({
+    this.recovery.requestReset(this.emailForm.controls.email.value).pipe(finalize(() => { this.busy = false; this.changeDetector.markForCheck(); })).subscribe({
       next: () => {
         this.notice = 'If this email is registered, a verification code has been sent.';
         this.mode = 'otp';
       },
-      error: () => this.error = 'The reset request could not be completed. Please try again.',
+      error: (failure: ApiFailure) => {
+        if (failure.code === 'rate-limited') this.startRetryCountdown(failure.retryAfterSeconds ?? 60);
+        this.error = failure.code === 'rate-limited'
+          ? failure.message
+          : 'The reset request could not be completed. Please try again.';
+      },
     });
   }
 
@@ -97,7 +110,7 @@ export class AuthPortal {
       .pipe(
         timeout({ first: 15_000 }),
         take(1),
-        finalize(() => this.busy = false),
+        finalize(() => { this.busy = false; this.changeDetector.markForCheck(); }),
       ).subscribe({
         next: (ticket) => {
           this.resetTicket = ticket ?? '';
@@ -147,7 +160,7 @@ export class AuthPortal {
     const request = this.mode === 'change'
       ? this.auth.changePassword(currentPassword, password)
       : this.recovery.completeReset(this.emailForm.controls.email.value, this.resetTicket, password);
-    request.pipe(finalize(() => this.busy = false)).subscribe({
+    request.pipe(finalize(() => { this.busy = false; this.changeDetector.markForCheck(); })).subscribe({
       next: () => {
         this.passwordForm.reset();
         this.resetTicket = '';
@@ -162,5 +175,18 @@ export class AuthPortal {
     this.busy = true;
     this.error = '';
     this.notice = '';
+  }
+
+  private startRetryCountdown(seconds: number): void {
+    if (this.retryTimer) clearInterval(this.retryTimer);
+    this.retryAfterSeconds = Math.max(1, Math.ceil(seconds));
+    this.retryTimer = setInterval(() => {
+      this.retryAfterSeconds = Math.max(0, this.retryAfterSeconds - 1);
+      if (this.retryAfterSeconds === 0 && this.retryTimer) {
+        clearInterval(this.retryTimer);
+        this.retryTimer = undefined;
+      }
+      this.changeDetector.markForCheck();
+    }, 1_000);
   }
 }

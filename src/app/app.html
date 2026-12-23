@@ -10,7 +10,7 @@
 <div class="portal-shell">
   <header class="topbar">
     <button class="brand" type="button" aria-label="PHR Ultra home" (click)="selectMainTab('Home')">
-      <img src="/icon-dark.png" alt="" />
+      <span class="brand-image" aria-hidden="true"></span>
     </button>
 
     <form class="search" (submit)="submitSearch($event)">
@@ -232,7 +232,7 @@
       <section class="feature-panel">
         <header class="feature-header">
           <div><small>Patient portal</small><h1>{{ featureDetailTitle || activeTab }}</h1><p>Live information from your MaxCare health record.</p></div>
-          <div>@if (featureDetailTitle) { <button type="button" (click)="closeFeatureDetail()">Back</button> } @if (activeTab === 'Appointments') { <button type="button" (click)="beginAppointmentRequest()">Request appointment</button> } @if (activeTab === 'Profile') { <button type="button" (click)="openChangePassword()">Change password</button> }<button type="button" [disabled]="featureLoading" (click)="selectMainTab(activeTab)">{{ featureLoading ? 'Loading…' : 'Refresh' }}</button><button class="logout-button" type="button" (click)="logout()">Logout</button></div>
+          <div>@if (featureDetailTitle) { <button type="button" (click)="closeFeatureDetail()">Back</button> } @if (activeTab === 'Appointments') { <button type="button" (click)="beginAppointmentRequest()">Request appointment</button> } @if (activeTab === 'Messages') { <button type="button" (click)="openMessageComposer()">Compose</button> } @if (activeTab === 'Profile') { <button type="button" (click)="openChangePassword()">Change password</button> }<button type="button" [disabled]="featureLoading" (click)="selectMainTab(activeTab)">{{ featureLoading ? 'Loading…' : 'Refresh' }}</button><button class="logout-button" type="button" (click)="logout()">Logout</button></div>
         </header>
         @if (featureNotice) { <p class="feature-notice" role="status">{{ featureNotice }}</p> }
         @if (appointmentRequestOpen) {
@@ -256,6 +256,17 @@
             }
           </section>
         }
+        @if (activeTab === 'Messages' && messageComposerOpen) {
+          <section class="action-panel" aria-labelledby="message-compose-title">
+            <h2 id="message-compose-title">New message</h2>
+            <form [formGroup]="messageForm" (ngSubmit)="submitMessage()">
+              <label class="wide-field">Subject<input type="text" formControlName="subject" maxlength="200" autocomplete="off" /></label>
+              <label class="wide-field">Message<textarea formControlName="body" maxlength="5000" rows="8"></textarea></label>
+              <div class="action-buttons wide-field"><button type="button" [disabled]="messageSubmitting" (click)="cancelMessageComposer()">Cancel</button><button type="submit" [disabled]="messageSubmitting">{{ messageSubmitting ? 'Sending…' : 'Send message' }}</button></div>
+            </form>
+          </section>
+        }
+        @if (activeTab === 'Messages') { <div class="view-tabs" role="tablist" aria-label="Message folder"><button type="button" role="tab" [attr.aria-selected]="messageView === 'Inbox'" [class.active]="messageView === 'Inbox'" (click)="switchMessageView('Inbox')">Inbox</button><button type="button" role="tab" [attr.aria-selected]="messageView === 'Sent'" [class.active]="messageView === 'Sent'" (click)="switchMessageView('Sent')">Sent</button></div> }
         @if (activeTab === 'Log') { <div class="view-tabs" role="tablist" aria-label="Log type"><button type="button" role="tab" [attr.aria-selected]="logView === 'activity'" [class.active]="logView === 'activity'" (click)="logView = 'activity'">Activity</button><button type="button" role="tab" [attr.aria-selected]="logView === 'login'" [class.active]="logView === 'login'" (click)="logView = 'login'">Login History</button></div> }
         @if (featureLoading) {
           <div class="feature-state" role="status">Loading {{ activeTab.toLowerCase() }}…</div>

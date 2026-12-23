@@ -4,7 +4,7 @@ button, input { font: inherit; }
 .auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; background: #f3f8fa; }
 .auth-brand { position: relative; display: flex; flex-direction: column; justify-content: center; overflow: hidden; padding: clamp(48px, 8vw, 120px); background: #204a6b; color: #fff; }
 .auth-brand::after { content: ''; position: absolute; width: 440px; height: 440px; right: -220px; bottom: -180px; border: 1px solid rgba(255,255,255,.16); border-radius: 50%; box-shadow: 0 0 0 70px rgba(255,255,255,.035), 0 0 0 140px rgba(255,255,255,.025); }
-.auth-brand img { width: 74px; height: 74px; object-fit: contain; }
+.auth-brand .brand-image { width: 74px; height: 74px; background: url('/icon-dark.png') center / contain no-repeat; }
 .auth-brand div { display: flex; flex-direction: column; margin-top: 24px; }
 .auth-brand div span { font-size: clamp(32px, 4vw, 52px); font-weight: 700; letter-spacing: -.05em; }
 .auth-brand div strong { margin-top: 4px; color: #9cc9ea; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; }
@@ -37,7 +37,7 @@ input:focus { border-color: #468fd8; box-shadow: 0 0 0 3px rgba(70,143,216,.14);
 @media (max-width: 800px) {
   .auth-page { grid-template-columns: 1fr; }
   .auth-brand { min-height: 220px; padding: 36px 28px; }
-  .auth-brand img { width: 54px; height: 54px; }
+  .auth-brand .brand-image { width: 54px; height: 54px; }
   .auth-brand div { margin-top: 12px; }
   .auth-brand div strong, .auth-brand p { display: none; }
   .auth-panel { margin: 28px auto; padding: 32px 24px; }

@@ -24,8 +24,9 @@ export interface AuthSession {
 
 export interface ApiFailure {
   status: number;
-  code: 'unauthorized' | 'timeout' | 'offline' | 'server' | 'invalid-response' | 'unknown';
+  code: 'unauthorized' | 'timeout' | 'offline' | 'server' | 'invalid-response' | 'rate-limited' | 'unknown';
   message: string;
+  retryAfterSeconds?: number;
 }
 
 export interface SectionResult<T> {
