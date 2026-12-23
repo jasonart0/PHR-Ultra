@@ -1,28 +1,30 @@
-@if (showAuthPortal) {
+@if (sessionInitializing) {
+  <main class="session-loading" aria-live="polite">Restoring your secure session…</main>
+} @else if (showAuthPortal) {
   <app-auth-portal [mode]="authPortalMode" [closable]="authPortalMode === 'change'" (authenticated)="handleAuthenticated()" (closed)="closeAuthPortal()" />
 } @else {
 <div class="portal-shell">
   <header class="topbar">
-    <a class="brand" href="#" aria-label="PHR Ultra home">
+    <button class="brand" type="button" aria-label="PHR Ultra home" (click)="selectMainTab('Home')">
       <img src="/icon-dark.png" alt="" />
-    </a>
+    </button>
 
-    <form class="search" (submit)="$event.preventDefault()">
+    <form class="search" (submit)="submitSearch($event)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-      <input type="search" aria-label="Search appointments or doctors" placeholder="Search your appointments or doctors..." />
+      <input type="search" aria-label="Search appointments or doctors" placeholder="Search your appointments or doctors..." [value]="appointmentSearch" (input)="updateAppointmentSearch($event)" />
       <button type="submit">Search</button>
     </form>
 
     <div class="top-actions">
-      <button class="icon-button" type="button" aria-label="Notifications">
+      <button class="icon-button" type="button" aria-label="Notifications" (click)="openNotifications()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
         <span class="notice-dot"></span>
       </button>
-      <button class="icon-button" type="button" aria-label="Messages">
+      <button class="icon-button" type="button" aria-label="Messages" (click)="openMessages()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z"/><path d="M8 9h8M8 13h5"/></svg>
       </button>
-      <button class="profile-menu" type="button" [attr.aria-label]="dashboard.patientName + ' profile menu'" (click)="openChangePassword()">
-        <span class="profile-avatar"><img src="/med-portraits.webp" alt="" /></span>
+      <button class="profile-menu" type="button" [attr.aria-label]="dashboard.patientName + ' profile'" (click)="openProfile()">
+        <span class="profile-avatar">@if (dashboard.patientImage) { <img [src]="dashboard.patientImage" alt="" (error)="useFallbackImage($event)" /> } @else { <b>{{ dashboard.patientInitials }}</b> }</span>
         <span class="profile-copy"><strong>{{ dashboard.patientName }}</strong><small>Patient portal</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
       </button>
@@ -31,7 +33,7 @@
 
   <aside class="rail" aria-label="Dashboard sections">
     @for (item of navItems; track item.label) {
-      <button class="rail-button" [class.active]="item.active" type="button" [attr.aria-label]="item.label">
+      <button class="rail-button" [class.active]="activeTab === item.label" type="button" [attr.aria-label]="item.label" [title]="item.label" (click)="selectMainTab(item.label)">
         @switch (item.icon) {
           @case ('grid') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg> }
           @case ('calendar') { <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M7 14h3M14 14h3M7 17h3"/></svg> }
@@ -45,9 +47,23 @@
   </aside>
 
   <main class="dashboard">
+    @if (activeTab === 'Home') {
+    <section class="dashboard-status" aria-live="polite">
+      <div><small>{{ todayLabel }}</small><strong>{{ greeting }}, {{ dashboard.patientName }}</strong></div>
+      <div class="status-actions">
+        @if (lastUpdated) { <span>Updated {{ lastUpdated | date:'shortTime' }}</span> }
+        <button type="button" [disabled]="dashboardLoading" (click)="refreshDashboard()">{{ dashboardLoading ? 'Refreshing…' : 'Refresh data' }}</button>
+      </div>
+    </section>
+    @if (dashboardHasError) {
+      <p class="dashboard-warning" role="status">Some health information could not be loaded. Available sections are shown below.</p>
+    }
+    <section class="home-summaries" aria-label="Health record summary">
+      @for (summary of homeSummaries; track summary.label) { <article><small>{{ summary.label }}</small><strong>{{ summary.value }}</strong></article> }
+    </section>
     <aside class="patient-column">
       <section class="patient-card">
-        <span class="patient-photo"><img src="/med-portraits.webp" [alt]="dashboard.patientName" /></span>
+        <span class="patient-photo">@if (dashboard.patientImage) { <img [src]="dashboard.patientImage" [alt]="dashboard.patientName" (error)="useFallbackImage($event)" /> } @else { <b>{{ dashboard.patientInitials }}</b> }</span>
         <h1>{{ dashboard.patientName }}</h1>
         <div class="patient-stats">
           <div><span class="stat-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7M5 5l14 14"/></svg></span><span><small>Gender</small><strong>{{ dashboard.gender }}</strong></span></div>
@@ -55,17 +71,22 @@
           <div><span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16M8 8h8M8 12h8M8 16h8"/></svg></span><span><small>Height</small><strong>{{ dashboard.height }}</strong></span></div>
           <div><span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 3S5 11 5 16a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg></span><span><small>Blood type</small><strong>{{ dashboard.bloodType }}</strong></span></div>
         </div>
-        <button class="profile-button" type="button">View my profile</button>
+        <button class="profile-button" type="button" (click)="openProfile()">View my profile</button>
       </section>
 
       <section class="appointment-card">
         <div class="section-heading">
           <h2>Appointment history</h2>
-          <button type="button">See all <span>›</span></button>
+          <button type="button" (click)="selectMainTab('Appointments')">See all <span>›</span></button>
         </div>
         <div class="appointments">
+          @if (dashboardLoading && !dashboard.appointments.length) {
+            <p class="appointment-state">Loading appointments…</p>
+          } @else if (!appointments.length) {
+            <p class="appointment-state">{{ appointmentSearch ? 'No matching appointments found.' : 'No appointments available.' }}</p>
+          }
           @for (appointment of appointments; track appointment.doctor) {
-            <button class="appointment-row" type="button">
+            <button class="appointment-row" type="button" (click)="selectMainTab('Appointments')">
               <span class="doctor-icon">
                 @if (appointment.type === 'lungs') { <svg viewBox="0 0 24 24"><path d="M12 3v8M12 11c-2-4-6-4-7 0v7c0 2 2 3 4 2l3-4M12 11c2-4 6-4 7 0v7c0 2-2 3-4 2l-3-4"/></svg> }
                 @else if (appointment.type === 'dentist') { <svg viewBox="0 0 24 24"><path d="M7 3c-3 0-4 3-3 6 1 4 2 9 4 9 2 0 1-7 4-7s2 7 4 7c2 0 3-5 4-9 1-3 0-6-3-6-2 0-3 1-5 1S9 3 7 3z"/></svg> }
@@ -102,10 +123,10 @@
       <div class="lower-grid">
         <section class="charts-card">
           <article class="chart-section">
-            <div class="chart-heading"><div><h2><button type="button">Glucose <span>›</span></button></h2><p>Today: avg. {{ dashboard.glucoseAverage }}</p></div></div>
+            <div class="chart-heading"><div><h2>Glucose</h2><p>Today: avg. {{ dashboard.glucoseAverage }}</p></div></div>
             <div class="chart glucose-chart">
-              <div class="axis"><span>300</span><span>200</span><span>100</span></div>
-              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Glucose trend, average 211 milligrams per deciliter">
+              <div class="axis">@for (tick of dashboard.glucoseAxis; track $index) { <span>{{ tick }}</span> }</div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" [attr.aria-label]="'Glucose trend, average ' + dashboard.glucoseAverage">
                 <defs><linearGradient id="glucoseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#70b3dc" stop-opacity=".25"/><stop offset="1" stop-color="#70b3dc" stop-opacity="0"/></linearGradient></defs>
                 <path class="area" [attr.d]="glucoseAreaPath"/>
                 <path class="glucose-line" [attr.d]="dashboard.glucosePath"/>
@@ -113,19 +134,19 @@
             </div>
           </article>
           <article class="chart-section">
-            <div class="chart-heading"><div><h2><button type="button">Heart rate <span>›</span></button></h2><p>Today: avg. {{ dashboard.heartRateAverage }}</p></div></div>
+            <div class="chart-heading"><div><h2>Heart rate</h2><p>Today: avg. {{ dashboard.heartRateAverage }}</p></div></div>
             <div class="chart heart-chart">
-              <div class="axis"><span>100</span><span>80</span><span>75</span></div>
-              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Heart rate trend, average 80 beats per minute">
+              <div class="axis">@for (tick of dashboard.heartRateAxis; track $index) { <span>{{ tick }}</span> }</div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" [attr.aria-label]="'Heart rate trend, average ' + dashboard.heartRateAverage">
                 <path [attr.d]="dashboard.heartRatePath"/>
               </svg>
             </div>
           </article>
           <article class="chart-section oxygen-section">
-            <div class="chart-heading"><div><h2><button type="button">Oxygen <span>›</span></button></h2><p>Today: avg. {{ dashboard.oxygenAverage }}</p></div></div>
+            <div class="chart-heading"><div><h2>Oxygen</h2><p>Today: avg. {{ dashboard.oxygenAverage }}</p></div></div>
             <div class="chart oxygen-chart">
-              <div class="axis"><span>100%</span><span>99%</span><span>98%</span></div>
-              <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-label="Oxygen trend, average 99 percent">
+              <div class="axis">@for (tick of dashboard.oxygenAxis; track $index) { <span>{{ tick }}</span> }</div>
+              <svg viewBox="0 0 400 150" preserveAspectRatio="none" [attr.aria-label]="'Oxygen trend, average ' + dashboard.oxygenAverage">
                 <path [attr.d]="dashboard.oxygenPath"/>
               </svg>
             </div>
@@ -133,7 +154,7 @@
         </section>
 
         <section class="body-card">
-          <div class="body-heading"><h2>Body info</h2><button type="button" aria-label="About body information">•••</button></div>
+          <div class="body-heading"><h2>Body info</h2></div>
           <div class="body-tabs" role="tablist" aria-label="Body systems">
             @for (tab of bodyTabs; track tab.name; let i = $index) {
               <button type="button" role="tab" [id]="'body-tab-' + i" [class.active]="selectedBodyTab === i" [attr.aria-selected]="selectedBodyTab === i" [attr.tabindex]="selectedBodyTab === i ? 0 : -1" aria-controls="body-panel" (click)="selectBodyTab(i)" (keydown)="handleBodyTabKey($event, i)">{{ tab.name }}</button>
@@ -182,6 +203,56 @@
         </section>
       </div>
     </div>
+    } @else {
+      <section class="feature-panel">
+        <header class="feature-header">
+          <div><small>Patient portal</small><h1>{{ featureDetailTitle || activeTab }}</h1><p>Live information from your MaxCare health record.</p></div>
+          <div>@if (featureDetailTitle) { <button type="button" (click)="closeFeatureDetail()">Back</button> } @if (activeTab === 'Appointments') { <button type="button" (click)="beginAppointmentRequest()">Request appointment</button> } @if (activeTab === 'Profile') { <button type="button" (click)="openChangePassword()">Change password</button> }<button type="button" [disabled]="featureLoading" (click)="selectMainTab(activeTab)">{{ featureLoading ? 'Loading…' : 'Refresh' }}</button><button class="logout-button" type="button" (click)="logout()">Logout</button></div>
+        </header>
+        @if (featureNotice) { <p class="feature-notice" role="status">{{ featureNotice }}</p> }
+        @if (appointmentRequestOpen) {
+          <section class="action-panel" aria-labelledby="appointment-request-title">
+            <h2 id="appointment-request-title">{{ reschedulingAppointment ? 'Reschedule appointment' : 'Request appointment' }}</h2>
+            @if (appointmentOptionsLoading) {
+              <p role="status">Loading providers and locations…</p>
+            } @else if (!appointmentReview) {
+              <form [formGroup]="appointmentForm" (ngSubmit)="reviewAppointment()">
+                <label>Provider<select formControlName="providerId"><option value="">Select provider</option>@for (option of appointmentProviders; track option.id) { <option [value]="option.id">{{ option.label }}</option> }</select></label>
+                <label>Location<select formControlName="locationId"><option value="">Select location</option>@for (option of appointmentLocations; track option.id) { <option [value]="option.id">{{ option.label }}</option> }</select></label>
+                <label>Date<input type="date" formControlName="preferredDate" /></label>
+                <label>Time<input type="time" formControlName="preferredTime" /></label>
+                <label>Visit type<select formControlName="visitType"><option value="In-person">In-person</option><option value="Televisit">Televisit</option></select></label>
+                <label class="wide-field">Reason<textarea formControlName="reason" maxlength="500" rows="4"></textarea></label>
+                <div class="action-buttons wide-field"><button type="button" (click)="cancelAppointmentRequest()">Cancel</button><button type="submit">Review request</button></div>
+              </form>
+            } @else {
+              <div class="review-grid"><span>Provider ID</span><strong>{{ appointmentForm.controls.providerId.value }}</strong><span>Location ID</span><strong>{{ appointmentForm.controls.locationId.value }}</strong><span>Date and time</span><strong>{{ appointmentForm.controls.preferredDate.value }} {{ appointmentForm.controls.preferredTime.value }}</strong><span>Visit type</span><strong>{{ appointmentForm.controls.visitType.value }}</strong><span>Reason</span><strong>{{ appointmentForm.controls.reason.value }}</strong></div>
+              <div class="action-buttons"><button type="button" [disabled]="appointmentSubmitting" (click)="appointmentReview = false">Edit</button><button type="button" [disabled]="appointmentSubmitting" (click)="submitAppointment()">{{ appointmentSubmitting ? 'Submitting…' : 'Confirm and submit' }}</button></div>
+            }
+          </section>
+        }
+        @if (featureLoading) {
+          <div class="feature-state" role="status">Loading {{ activeTab.toLowerCase() }}…</div>
+        } @else if (featureError) {
+          <div class="feature-state error-state" role="alert">{{ featureError }}</div>
+        } @else if (!featureCards.length) {
+          <div class="feature-state">No {{ activeTab.toLowerCase() }} data is available.</div>
+        } @else {
+          <div class="feature-grid">
+            @for (card of (featureDetailTitle ? featureDetailCards : featureCards); track $index) {
+              <article class="feature-card">
+                <h2>{{ card.title }}</h2>
+                <dl>
+                  @for (field of card.fields; track field.label) { <div><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div> }
+                </dl>
+                @if (card.id && activeTab !== 'Appointments') { <button class="detail-button" type="button" (click)="loadFeatureDetail(card)">View details</button> }
+                @if (activeTab === 'Appointments' && card.id) { <button class="detail-button" type="button" (click)="beginAppointmentRequest(card)">Request reschedule</button> }
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
   </main>
 </div>
 }

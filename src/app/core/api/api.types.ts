@@ -6,6 +6,12 @@ export interface AuthSession {
   userId: string;
   patientId?: string;
   practiceId?: string;
+  providerId?: string;
+  locationId?: string;
+  logInId?: string;
+  userName?: string;
+  email?: string;
+  expiresAt?: string;
 }
 
 export interface ApiFailure {
@@ -24,4 +30,10 @@ export interface DashboardPayload {
   vitals: SectionResult<unknown>;
   vitalGraph: SectionResult<unknown>;
   appointments: SectionResult<unknown>;
+  allergies?: SectionResult<unknown>;
+  problems?: SectionResult<unknown>;
+  medications?: SectionResult<unknown>;
+  insurance?: SectionResult<unknown>;
+  practice?: SectionResult<unknown>;
+  documents?: SectionResult<unknown>;
 }

@@ -21,9 +21,26 @@ export class PasswordRecoveryService {
         const success = readText(payload, ['Success', 'success', 'IsSuccess', 'isSuccess']);
         if (success?.toLowerCase() === 'false') throw new Error('The verification code was rejected.');
       }
-      return extractResetTicket(response);
+      const ticket = extractResetTicket(response);
+      if (!ticket) throw new Error('The verification response did not include a reset ticket.');
+      return ticket;
     }));
   }
+
+  completeReset(email: string, resetTicket: string, password: string): Observable<unknown> {
+    return this.api.authPost('/api/password/reset/complete', {
+      Email: email.trim(),
+      ResetTicket: resetTicket,
+      NewPassword: encodePasswordForApi(password),
+    });
+  }
+}
+
+export function encodePasswordForApi(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  bytes.forEach((byte) => binary += String.fromCharCode(byte));
+  return globalThis.btoa(binary);
 }
 
 export function extractResetTicket(response: unknown): string | null {

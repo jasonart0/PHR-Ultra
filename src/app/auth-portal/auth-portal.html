@@ -63,6 +63,7 @@
       @case ('change') {
         <div class="heading"><span>Account security</span><h1>Change password</h1><p>Choose a strong password you have not used before.</p></div>
         <form [formGroup]="passwordForm" (ngSubmit)="unavailablePasswordSubmit()">
+          <label>Current password<input type="password" formControlName="currentPassword" autocomplete="current-password" placeholder="Current password" /></label>
           <label>New password<input type="password" formControlName="password" autocomplete="new-password" placeholder="New password" /></label>
           <label>Confirm password<input type="password" formControlName="confirmPassword" autocomplete="new-password" placeholder="Repeat new password" /></label>
           <button class="primary" type="submit">Change password</button>

@@ -44,6 +44,7 @@ export class AuthPortal {
   });
 
   protected readonly passwordForm = this.forms.nonNullable.group({
+    currentPassword: [''],
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required],
   });
@@ -122,14 +123,39 @@ export class AuthPortal {
       this.error = 'The passwords do not match.';
       return false;
     }
+    const password = this.passwordForm.controls.password.value;
+    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      this.error = 'Password must include uppercase, lowercase, and a number.';
+      return false;
+    }
     return true;
   }
 
   protected unavailablePasswordSubmit(): void {
     if (!this.validatePasswordPair()) return;
-    this.error = this.mode === 'change'
-      ? 'Change-password request fields are not available in the supplied backend contract.'
-      : 'Password encoding contract is required before the new password can be submitted safely.';
+    const { currentPassword, password } = this.passwordForm.getRawValue();
+    if (this.mode === 'change' && !currentPassword) {
+      this.error = 'Enter your current password.';
+      return;
+    }
+    if (this.mode === 'reset' && !this.resetTicket) {
+      this.error = 'Your reset session has expired. Request a new verification code.';
+      this.mode = 'forgot';
+      return;
+    }
+    this.startRequest();
+    const request = this.mode === 'change'
+      ? this.auth.changePassword(currentPassword, password)
+      : this.recovery.completeReset(this.emailForm.controls.email.value, this.resetTicket, password);
+    request.pipe(finalize(() => this.busy = false)).subscribe({
+      next: () => {
+        this.passwordForm.reset();
+        this.resetTicket = '';
+        if (this.mode === 'reset') this.mode = 'login';
+        this.notice = 'Your password has been updated successfully.';
+      },
+      error: (failure: { message?: string }) => this.error = failure?.message || 'Unable to update your password. Please try again.',
+    });
   }
 
   private startRequest(): void {

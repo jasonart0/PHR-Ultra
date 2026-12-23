@@ -4,6 +4,7 @@ import { ApiClientService } from '../api/api-client.service';
 import { normalizeApiPayload, readText, isRecord } from '../api/api-normalizer';
 import { AuthSession } from '../api/api.types';
 import { SessionService } from './session.service';
+import { encodePasswordForApi } from './password-recovery.service';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -15,22 +16,26 @@ export class AuthService {
     if (this.loginRequest) return this.loginRequest;
     this.loginRequest = this.api.authPost<unknown>('/api/phr/login', { email: email.trim(), password }).pipe(
       map((response) => {
-        const payload = normalizeApiPayload(response);
-        if (!isRecord(payload)) throw new Error('Invalid authentication response.');
-        const accessToken = readText(payload, ['accessToken', 'AccessToken', 'token', 'Token']);
-        const tokenType = readText(payload, ['tokenType', 'TokenType']) ?? 'Bearer';
-        const claims = accessToken ? decodeJwtClaims(accessToken) : undefined;
-        const userId = readText(payload, ['userId', 'user_id', 'UserId', 'userID', 'UserID'])
-          ?? readText(claims, ['userId', 'user_id', 'UserId', 'userID', 'UserID', 'sub']);
+        const records = collectRecords(response);
+        const accessToken = findText(records, ['accessToken', 'access_token', 'token', 'bearerToken', 'jwtToken']);
+        const idToken = findText(records, ['idToken', 'id_token']);
+        const tokenType = findText(records, ['tokenType', 'token_type']) ?? 'Bearer';
+        const claims = idToken ? decodeJwtClaims(idToken) : accessToken ? decodeJwtClaims(accessToken) : undefined;
+        if (claims) records.push(claims);
+        const userId = findText(records, ['userId', 'user_id', 'UserID', 'login_user_id', 'sub']);
         if (!accessToken || !userId) throw new Error('Authentication response is missing required identifiers.');
         return {
           accessToken,
           tokenType,
           userId,
-          patientId: readText(payload, ['patientId', 'patient_id', 'PatientId', 'patientID', 'PatientID'])
-            ?? readText(claims, ['patientId', 'patient_id', 'PatientId', 'patientID', 'PatientID']),
-          practiceId: readText(payload, ['practiceId', 'practice_id', 'PracticeId', 'practiceID', 'PracticeID'])
-            ?? readText(claims, ['practiceId', 'practice_id', 'PracticeId', 'practiceID', 'PracticeID']),
+          patientId: findText(records, ['patientId', 'patient_id', 'PatientID']),
+          practiceId: findText(records, ['practiceId', 'practice_id', 'PracticeID']),
+          providerId: findText(records, ['providerId', 'provider_id', 'ProviderID']),
+          locationId: findText(records, ['locationId', 'location_id', 'LocationID']),
+          logInId: findText(records, ['logInId', 'login_id', 'LoginID']),
+          userName: findText(records, ['userName', 'user_name', 'full_name', 'name']),
+          email: findText(records, ['email', 'email_address', 'user_email']),
+          expiresAt: findText(records, ['expiresAt', 'expires_at', 'expiration']),
         };
       }),
       tap((session) => this.sessions.set(session)),
@@ -56,6 +61,17 @@ export class AuthService {
   getLoggedInUser(userId: string): Observable<unknown> {
     return this.api.post(`/phr/getPHRLogedInUserDetail/${encodeURIComponent(userId)}`);
   }
+
+  changePassword(currentPassword: string, newPassword: string): Observable<unknown> {
+    const session = this.sessions.get();
+    if (!session?.userId) throw new Error('Your session has expired. Please sign in again.');
+    return this.api.post('/phr/changePassword', {
+      IsFirstChangePassword: false,
+      NewPassword: encodePasswordForApi(newPassword),
+      OldPassword: encodePasswordForApi(currentPassword),
+      UserId: session.userId,
+    });
+  }
 }
 
 export function decodeJwtClaims(token: string): Record<string, unknown> | undefined {
@@ -68,4 +84,36 @@ export function decodeJwtClaims(token: string): Record<string, unknown> | undefi
   } catch {
     return undefined;
   }
+}
+
+function collectRecords(value: unknown, maxDepth = 4): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = [];
+  const queue: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  while (queue.length && records.length < 100) {
+    const item = queue.shift();
+    if (!item || item.depth > maxDepth) continue;
+    if (Array.isArray(item.value)) {
+      item.value.slice(0, 50).forEach((nested) => queue.push({ value: nested, depth: item.depth + 1 }));
+      continue;
+    }
+    if (!isRecord(item.value)) continue;
+    records.push(item.value);
+    Object.values(item.value).forEach((nested) => {
+      if (isRecord(nested) || Array.isArray(nested)) queue.push({ value: nested, depth: item.depth + 1 });
+    });
+  }
+  return records;
+}
+
+function findText(records: Record<string, unknown>[], keys: string[]): string | undefined {
+  const canonical = (value: string) => value.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  for (const key of keys) {
+    const wanted = canonical(key);
+    for (const record of records) {
+      const value = Object.entries(record).find(([candidate]) => canonical(candidate) === wanted)?.[1];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    }
+  }
+  return undefined;
 }

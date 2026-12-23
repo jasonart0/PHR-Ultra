@@ -3,6 +3,8 @@ import { ApiRecord, DashboardPayload } from '../core/api/api.types';
 
 export interface DashboardViewModel {
   patientName: string;
+  patientImage: string;
+  patientInitials: string;
   gender: string;
   age: string;
   height: string;
@@ -18,6 +20,9 @@ export interface DashboardViewModel {
   glucosePath: string;
   heartRatePath: string;
   oxygenPath: string;
+  glucoseAxis: string[];
+  heartRateAxis: string[];
+  oxygenAxis: string[];
 }
 
 export interface AppointmentView {
@@ -29,6 +34,8 @@ export interface AppointmentView {
 
 export const emptyDashboardView: DashboardViewModel = {
   patientName: 'Patient',
+  patientImage: '',
+  patientInitials: 'PT',
   gender: '—',
   age: '—',
   height: '—',
@@ -44,6 +51,9 @@ export const emptyDashboardView: DashboardViewModel = {
   glucosePath: '',
   heartRatePath: '',
   oxygenPath: '',
+  glucoseAxis: ['—', '—', '—'],
+  heartRateAxis: ['—', '—', '—'],
+  oxygenAxis: ['—', '—', '—'],
 };
 
 export function mapDashboard(payload: DashboardPayload): DashboardViewModel {
@@ -67,6 +77,8 @@ export function mapDashboard(payload: DashboardPayload): DashboardViewModel {
   return {
     ...emptyDashboardView,
     patientName: displayName || emptyDashboardView.patientName,
+    patientInitials: initials(displayName),
+    patientImage: readText(patient, ['patientPhoto', 'PatientPhoto', 'photo', 'Photo', 'picture', 'Picture', 'image', 'Image', 'patient_pic', 'pic_path']) ?? emptyDashboardView.patientImage,
     gender: readText(patient, ['gender', 'Gender', 'sex', 'Sex']) ?? '—',
     age: withUnit(readText(patient, ['age', 'Age']), 'y.o.'),
     height: height ?? withUnit(readText(patient, ['height', 'Height']), 'cm'),
@@ -79,7 +91,22 @@ export function mapDashboard(payload: DashboardPayload): DashboardViewModel {
     glucosePath: createChartPath(glucose.values),
     heartRatePath: createChartPath(heartRate.values),
     oxygenPath: createChartPath(oxygen.values),
+    glucoseAxis: chartAxis(glucose.values),
+    heartRateAxis: chartAxis(heartRate.values),
+    oxygenAxis: chartAxis(oxygen.values, '%'),
   };
+}
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'PT';
+}
+
+function chartAxis(values: number[], unit = ''): string[] {
+  if (!values.length) return ['—', '—', '—'];
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const middle = (min + max) / 2;
+  return [max, middle, min].map((value) => `${Math.round(value * 10) / 10}${unit}`);
 }
 
 function findVital(rows: ApiRecord[], labels: string[]): string | undefined {

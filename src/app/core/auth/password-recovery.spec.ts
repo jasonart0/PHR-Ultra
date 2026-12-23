@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractResetTicket } from './password-recovery.service';
+import { encodePasswordForApi, extractResetTicket } from './password-recovery.service';
 
 describe('password verification response', () => {
   it('extracts reset tickets from direct and enveloped responses', () => {
@@ -8,7 +8,11 @@ describe('password verification response', () => {
     expect(extractResetTicket({ response: { Table: [{ resetTicket: 'ticket-3' }] } })).toBe('ticket-3');
   });
 
-  it('allows a successful verification response without a ticket to progress', () => {
+  it('returns no ticket when verification response is incomplete', () => {
     expect(extractResetTicket({ success: true })).toBeNull();
+  });
+
+  it('encodes Unicode passwords as UTF-8 base64 for the verified API contract', () => {
+    expect(encodePasswordForApi('Abc12345')).toBe('QWJjMTIzNDU=');
   });
 });

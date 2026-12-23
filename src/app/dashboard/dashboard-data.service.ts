@@ -7,12 +7,18 @@ import { MaxCareApiService } from '../core/api/maxcare-api.service';
 export class DashboardDataService {
   private readonly api = inject(MaxCareApiService);
 
-  load(patientId: string): Observable<DashboardPayload> {
+  load(patientId: string, practiceId?: string): Observable<DashboardPayload> {
     return forkJoin({
       patient: this.section(this.api.patientInfo(patientId)),
       vitals: this.section(this.api.patientVitals(patientId)),
       vitalGraph: this.section(this.api.vitalGraph(patientId)),
       appointments: this.section(this.api.appointmentDates(patientId)),
+      allergies: this.section(this.api.allergySummary(patientId)),
+      problems: this.section(this.api.assessmentSummary(patientId)),
+      medications: this.section(this.api.medicationSummary(patientId)),
+      insurance: this.section(this.api.insurance(patientId)),
+      practice: practiceId ? this.section(this.api.practiceInfo(practiceId)) : of({ data: null, error: null }),
+      documents: this.section(this.api.documentPaths()),
     });
   }
 

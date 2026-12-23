@@ -27,7 +27,7 @@ export class ApiClientService {
     let headers = new HttpHeaders({ Accept: 'application/json' });
     if (authenticated && session) headers = headers.set('Authorization', `${session.tokenType} ${session.accessToken}`);
 
-    return this.http.request<T>(method, `${baseUrl}${path}`, {
+    return this.http.request<T>(method, joinUrl(baseUrl, path), {
       body,
       headers,
       params: query,
@@ -58,4 +58,8 @@ export class ApiClientService {
     const value = (body as Record<string, unknown>)['message'] ?? (body as Record<string, unknown>)['Message'];
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
+}
+
+function joinUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 }
