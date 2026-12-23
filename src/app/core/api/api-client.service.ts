@@ -22,6 +22,16 @@ export class ApiClientService {
     return this.request<T>('POST', environment.authApiUrl, path, body, undefined, false);
   }
 
+  postBlob(path: string, body: unknown): Observable<Blob> {
+    const session = this.session.get();
+    let headers = new HttpHeaders({ Accept: 'application/octet-stream, application/json' });
+    if (session) headers = headers.set('Authorization', `${session.tokenType} ${session.accessToken}`);
+    return this.http.post(joinUrl(environment.ehrApiUrl, path), body, { headers, responseType: 'blob' }).pipe(
+      timeout(environment.requestTimeoutMs),
+      catchError((error: unknown) => throwError(() => this.toFailure(error))),
+    );
+  }
+
   private request<T>(method: 'GET' | 'POST', baseUrl: string, path: string, body?: unknown, query?: Record<string, string>, authenticated = true): Observable<T> {
     const session = this.session.get();
     let headers = new HttpHeaders({ Accept: 'application/json' });

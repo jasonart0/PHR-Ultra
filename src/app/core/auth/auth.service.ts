@@ -1,8 +1,8 @@
 import { inject, Injectable } from '@angular/core';
 import { catchError, finalize, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
 import { ApiClientService } from '../api/api-client.service';
-import { normalizeApiPayload, readText, isRecord } from '../api/api-normalizer';
-import { AuthSession } from '../api/api.types';
+import { isRecord } from '../api/api-normalizer';
+import { AuthSession, PatientOption } from '../api/api.types';
 import { SessionService } from './session.service';
 import { encodePasswordForApi } from './password-recovery.service';
 
@@ -32,23 +32,18 @@ export class AuthService {
           practiceId: findText(records, ['practiceId', 'practice_id', 'PracticeID']),
           providerId: findText(records, ['providerId', 'provider_id', 'ProviderID']),
           locationId: findText(records, ['locationId', 'location_id', 'LocationID']),
+          chartId: findText(records, ['chartId', 'chart_id', 'ChartID']),
           logInId: findText(records, ['logInId', 'login_id', 'LoginID']),
+          loginLogId: findText(records, ['loginLogId', 'login_log_id', 'LoginLogID', 'logInId']),
           userName: findText(records, ['userName', 'user_name', 'full_name', 'name']),
           email: findText(records, ['email', 'email_address', 'user_email']),
           expiresAt: findText(records, ['expiresAt', 'expires_at', 'expiration']),
+          patients: extractPatientOptions(records),
         };
       }),
       tap((session) => this.sessions.set(session)),
       switchMap((session) => this.getLoggedInUser(session.userId).pipe(
-        map((response) => {
-          const detail = normalizeApiPayload(response);
-          if (!isRecord(detail)) return session;
-          return {
-            ...session,
-            patientId: session.patientId ?? readText(detail, ['patientId', 'PatientId', 'patientID', 'PatientID']),
-            practiceId: session.practiceId ?? readText(detail, ['practiceId', 'PracticeId', 'practiceID', 'PracticeID']),
-          };
-        }),
+        map((response) => this.enrichSessionFromDetail(session, response)),
         catchError(() => of(session)),
       )),
       tap((session) => this.sessions.set(session)),
@@ -60,6 +55,22 @@ export class AuthService {
 
   getLoggedInUser(userId: string): Observable<unknown> {
     return this.api.post(`/phr/getPHRLogedInUserDetail/${encodeURIComponent(userId)}`);
+  }
+
+  enrichSessionFromDetail(session: AuthSession, response: unknown): AuthSession {
+    const records = collectRecords(response);
+    const options = extractPatientOptions(records);
+    return {
+      ...session,
+      patientId: session.patientId ?? findText(records, ['patientId', 'patient_id', 'PatientID']),
+      practiceId: session.practiceId ?? findText(records, ['practiceId', 'practice_id', 'PracticeID']),
+      providerId: session.providerId ?? findText(records, ['providerId', 'provider_id', 'default_provider_id']),
+      locationId: session.locationId ?? findText(records, ['locationId', 'location_id']), chartId: session.chartId ?? findText(records, ['chartId', 'chart_id']),
+      loginLogId: session.loginLogId ?? findText(records, ['loginLogId', 'login_log_id', 'logInId']),
+      userName: session.userName ?? findText(records, ['userName', 'user_name', 'full_name', 'name']),
+      email: session.email ?? findText(records, ['email', 'email_address', 'patient_email', 'user_email']),
+      patients: options.length ? options : session.patients,
+    };
   }
 
   changePassword(currentPassword: string, newPassword: string): Observable<unknown> {
@@ -116,4 +127,26 @@ function findText(records: Record<string, unknown>[], keys: string[]): string | 
     }
   }
   return undefined;
+}
+
+function extractPatientOptions(records: Record<string, unknown>[]): PatientOption[] {
+  const seen = new Set<string>();
+  const options: PatientOption[] = [];
+  for (const record of records) {
+    const patientId = findText([record], ['patientId', 'patient_id', 'PatientID']);
+    if (!patientId || seen.has(patientId)) continue;
+    seen.add(patientId);
+    const first = findText([record], ['patient_first_name', 'first_name', 'firstName']);
+    const last = findText([record], ['patient_last_name', 'last_name', 'lastName']);
+    const name = findText([record], ['patient_name', 'patientName', 'full_name', 'name']) ?? ([first, last].filter(Boolean).join(' ') || 'Patient');
+    options.push({
+      patientId, name, initials: name.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'PT',
+      practiceId: findText([record], ['practiceId', 'practice_id', 'PracticeID']),
+      providerId: findText([record], ['providerId', 'provider_id', 'default_provider_id']),
+      locationId: findText([record], ['locationId', 'location_id']), chartId: findText([record], ['chartId', 'chart_id']),
+      mrn: findText([record], ['mrn', 'medical_record_number', 'account_no']), dob: findText([record], ['dob', 'date_of_birth']),
+      relationship: findText([record], ['relationship', 'relation', 'relationship_name']),
+    });
+  }
+  return options;
 }

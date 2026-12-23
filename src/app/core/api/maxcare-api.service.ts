@@ -15,6 +15,8 @@ export class MaxCareApiService {
   insurance(patientId: string) { return this.api.get(`/patient/getPatientInsuranceView/${encodeURIComponent(patientId)}`); }
   practiceInfo(practiceId: string) { return this.api.get('/general/getPracticeInfo', { practice_id: practiceId }); }
   documentPaths() { return this.api.get('/docs/getDocumentPaths'); }
+  patientImage(link: string) { return this.api.postBlob('/docs/download', { link, document_category: 'PatientImages' }); }
+  logoutAudit(userId: string, loginLogId: string) { return this.api.post('/phr/updatePHRLogout', createParamRequest({ user_id: userId, login_log_id: loginLogId }, 'logout', 'logout')); }
   vitalGraph(patientId: string) { return this.api.get('/patient-summary/getvitalgraph', { patient_id: patientId }); }
   bloodPressureGraph(patientId: string) { return this.api.get('/patient-summary/getvitalgraphBP', { patient_id: patientId }); }
   appointmentDates(patientId: string) { return this.api.get(`/encounter/getAppointmentDates/${encodeURIComponent(patientId)}`); }

@@ -1,5 +1,10 @@
 export type ApiRecord = Record<string, unknown>;
 
+export interface PatientOption {
+  patientId: string; practiceId?: string; providerId?: string; locationId?: string; chartId?: string;
+  name: string; initials: string; mrn?: string; dob?: string; relationship?: string;
+}
+
 export interface AuthSession {
   accessToken: string;
   tokenType: string;
@@ -8,10 +13,13 @@ export interface AuthSession {
   practiceId?: string;
   providerId?: string;
   locationId?: string;
+  chartId?: string;
   logInId?: string;
+  loginLogId?: string;
   userName?: string;
   email?: string;
   expiresAt?: string;
+  patients?: PatientOption[];
 }
 
 export interface ApiFailure {

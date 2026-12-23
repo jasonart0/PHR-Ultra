@@ -1,8 +1,8 @@
-import { Component, DestroyRef, inject } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, finalize, forkJoin, Observable, of } from 'rxjs';
+import { catchError, finalize, forkJoin, Observable, of, timeout } from 'rxjs';
 import { SessionService } from './core/auth/session.service';
 import { DashboardDataService } from './dashboard/dashboard-data.service';
 import { DashboardViewModel, emptyDashboardView, mapDashboard } from './dashboard/dashboard.mapper';
@@ -11,8 +11,9 @@ import { AuthService } from './core/auth/auth.service';
 import { MaxCareApiService } from './core/api/maxcare-api.service';
 import { normalizeApiRows } from './core/api/api-normalizer';
 import { createAppointmentSaveRequest, ExistingAppointment } from './core/api/request-builders';
+import { InsurancePolicy, normalizeInsurance, normalizePatientProfile, PatientProfile } from './profile/profile.models';
 
-type MainTab = 'Home' | 'Appointments' | 'Visits' | 'Lab Summary' | 'Messages' | 'Notifications' | 'Profile' | 'Connected Apps' | 'Log';
+type MainTab = 'Home' | 'Appointments' | 'Visits' | 'Lab Summary' | 'Messages' | 'Notifications' | 'Profile' | 'Settings' | 'Connected Apps' | 'Log';
 interface FeatureCard { title: string; id?: string; record?: Record<string, unknown>; fields: Array<{ label: string; value: string }>; }
 interface SelectionOption { id: string; label: string; }
 
@@ -28,7 +29,7 @@ export class App {
   private readonly api = inject(MaxCareApiService);
   private readonly auth = inject(AuthService);
   private readonly forms = inject(FormBuilder);
-  private readonly session = inject(SessionService);
+  protected readonly session = inject(SessionService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly title = 'PHR Ultra';
@@ -39,7 +40,8 @@ export class App {
   protected appointmentSearch = '';
   protected lastUpdated: Date | null = null;
   protected showAuthPortal = this.session.get() === null;
-  protected sessionInitializing = this.session.get() !== null;
+  protected sessionInitializing = false;
+  protected sessionRestoreError = '';
   protected authPortalMode: 'login' | 'change' = 'login';
   protected activeTab: MainTab = 'Home';
   protected featureCards: FeatureCard[] = [];
@@ -48,6 +50,14 @@ export class App {
   protected featureDetailCards: FeatureCard[] = [];
   protected featureDetailTitle = '';
   protected featureNotice = '';
+  protected profileMenuOpen = false;
+  protected profile: PatientProfile | null = null;
+  protected insurancePolicies: InsurancePolicy[] = [];
+  protected profileError = '';
+  protected insuranceError = '';
+  protected profileImageUrl = '';
+  protected logView: 'activity' | 'login' = 'activity';
+  private notificationReadIds = new Set<string>();
   protected appointmentRequestOpen = false;
   protected appointmentReview = false;
   protected appointmentSubmitting = false;
@@ -89,19 +99,39 @@ export class App {
       this.activeTab = 'Home';
       this.showAuthPortal = true;
       this.sessionInitializing = false;
+      this.sessionRestoreError = '';
     });
+    if (this.session.get()) this.restoreSession();
+  }
+
+  protected restoreSession(): void {
     const restored = this.session.get();
-    if (restored) {
-      this.auth.getLoggedInUser(restored.userId).pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.sessionInitializing = false),
-      ).subscribe({
-        next: () => this.refreshDashboard(),
-        error: (failure: { code?: string }) => {
-          if (failure?.code !== 'unauthorized') this.refreshDashboard();
-        },
-      });
+    if (!restored) {
+      this.sessionInitializing = false;
+      this.showAuthPortal = true;
+      return;
     }
+    this.sessionInitializing = false;
+    this.sessionRestoreError = '';
+    this.showAuthPortal = false;
+    this.refreshDashboard();
+    this.auth.getLoggedInUser(restored.userId).pipe(
+      timeout({ first: 10_000 }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (response) => {
+        const latest = this.session.get();
+        if (latest) this.session.set(this.auth.enrichSessionFromDetail(latest, response));
+      },
+      error: (failure: { code?: string }) => {
+        if (failure?.code === 'unauthorized') return;
+        this.dashboardHasError = true;
+      },
+    });
+  }
+
+  protected discardRestoredSession(): void {
+    this.session.clear();
   }
 
   protected get appointments() {
@@ -110,6 +140,16 @@ export class App {
     return this.dashboard.appointments.filter((appointment) =>
       [appointment.doctor, appointment.specialty, appointment.time].some((value) => value.toLowerCase().includes(query)),
     );
+  }
+
+  protected get visibleFeatureCards(): FeatureCard[] {
+    if (this.activeTab !== 'Log') return this.featureDetailTitle ? this.featureDetailCards : this.featureCards;
+    const wanted = this.logView === 'login' ? 'Login history' : 'Activity';
+    return this.featureCards.filter((card) => card.fields.some((field) => field.label.toLowerCase() === 'source' && field.value === wanted));
+  }
+
+  protected get notificationUnreadCount(): number {
+    return this.buildNotificationCards().filter((card) => card.id && !this.notificationReadIds.has(card.id)).length;
   }
 
   protected get greeting(): string {
@@ -169,6 +209,42 @@ export class App {
   protected openMessages(): void { this.selectMainTab('Messages'); }
   protected openNotifications(): void { this.selectMainTab('Notifications'); }
 
+  protected toggleProfileMenu(event: Event): void {
+    event.stopPropagation();
+    this.profileMenuOpen = !this.profileMenuOpen;
+    if (this.profileMenuOpen) this.loadProfileSummary();
+  }
+
+  protected chooseProfileAction(action: 'profile' | 'security' | 'apps' | 'password' | 'activity' | 'login' | 'notifications' | 'logout'): void {
+    this.profileMenuOpen = false;
+    if (action === 'profile') this.selectMainTab('Profile');
+    else if (action === 'security') this.selectMainTab('Settings');
+    else if (action === 'apps') this.selectMainTab('Connected Apps');
+    else if (action === 'password') this.openChangePassword();
+    else if (action === 'activity' || action === 'login') { this.logView = action; this.selectMainTab('Log'); }
+    else if (action === 'notifications') this.openNotifications();
+    else this.logout();
+  }
+
+  protected handleProfileMenuKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.profileMenuOpen = false;
+      (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.profile-menu')?.focus();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const buttons = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.profile-dropdown button:not(:disabled)')];
+    const current = buttons.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'ArrowDown' ? (current + 1) % buttons.length : (current - 1 + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  }
+
+  @HostListener('document:click', ['$event'])
+  protected closeProfileMenuOutside(event: Event): void {
+    if (!(event.target as HTMLElement).closest('.profile-menu-wrap')) this.profileMenuOpen = false;
+  }
+
   protected useFallbackImage(event: Event): void {
     (event.target as HTMLImageElement).hidden = true;
     this.dashboard = { ...this.dashboard, patientImage: '' };
@@ -184,10 +260,16 @@ export class App {
   }
 
   protected logout(): void {
-    this.session.clear();
-    this.dashboard = emptyDashboardView;
-    this.activeTab = 'Home';
-    this.showAuthPortal = true;
+    const current = this.session.get();
+    const finish = () => {
+      this.revokeProfileImage();
+      this.session.clear();
+      this.dashboard = emptyDashboardView;
+      this.activeTab = 'Home';
+      this.showAuthPortal = true;
+    };
+    if (!current?.userId || !current.loginLogId) { finish(); return; }
+    this.api.logoutAudit(current.userId, current.loginLogId).pipe(timeout({ first: 3_000 }), catchError(() => of(null))).subscribe({ complete: finish });
   }
 
   private loadFeatureTab(tab: Exclude<MainTab, 'Home'>): void {
@@ -204,10 +286,15 @@ export class App {
       case 'Lab Summary': request = this.api.labSummary(session.patientId); break;
       case 'Messages': request = this.api.messages(session.patientId); break;
       case 'Notifications':
-        this.featureCards = [];
-        this.featureError = 'Notifications are unavailable because no verified notifications endpoint was supplied.';
+        this.featureCards = this.buildNotificationCards();
+        this.featureError = '';
+        this.featureLoading = false;
         return;
-      case 'Profile': request = this.api.patientInfo(session.patientId); break;
+      case 'Profile': request = forkJoin({
+        patient: this.api.patientInfo(session.patientId),
+        insurance: this.api.insurance(session.patientId).pipe(catchError((error) => { this.insuranceError = error?.message || 'Insurance information is unavailable.'; return of(null); })),
+      }); break;
+      case 'Settings': request = this.api.authorizedApps(session.patientId); break;
       case 'Connected Apps': request = this.api.authorizedApps(session.patientId); break;
       case 'Log': request = forkJoin({ activity: this.api.activityLog(session.patientId), login: this.api.loginLog(session.patientId) }); break;
     }
@@ -225,6 +312,15 @@ export class App {
       }),
       finalize(() => this.featureLoading = false),
     ).subscribe((response) => {
+      if (tab === 'Profile' && response && typeof response === 'object') {
+        const data = response as { patient: unknown; insurance: unknown };
+        this.profile = normalizePatientProfile(data.patient, session.email) ?? null;
+        this.insurancePolicies = normalizeInsurance(data.insurance);
+        this.profileError = this.profile ? '' : 'Patient profile information is unavailable.';
+        this.loadPatientImage(this.profile?.imagePath);
+        this.featureCards = [];
+        return;
+      }
       const rows = tab === 'Log' && response && typeof response === 'object'
         ? Object.entries(response).flatMap(([source, value]) => normalizeApiRows(value).map((row) => ({ Source: source === 'login' ? 'Login history' : 'Activity', ...row })))
         : tab === 'Appointments' && response && typeof response === 'object'
@@ -354,6 +450,7 @@ export class App {
         const notice = this.reschedulingAppointment ? 'Appointment reschedule request submitted.' : 'Appointment request submitted.';
         this.loadFeatureTab('Appointments');
         this.featureNotice = notice;
+        this.refreshDashboard();
       },
       error: (failure: { message?: string }) => this.featureError = failure?.message || 'The appointment request could not be submitted.',
     });
@@ -381,6 +478,84 @@ export class App {
   private findRowId(row: Record<string, unknown>, pattern: RegExp): string | undefined {
     const value = Object.entries(row).find(([key]) => pattern.test(key))?.[1];
     return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  }
+
+  protected switchPatient(patientId: string): void {
+    const current = this.session.get();
+    const selected = current?.patients?.find((patient) => patient.patientId === patientId);
+    if (!current || !selected || selected.patientId === current.patientId) { this.profileMenuOpen = false; return; }
+    this.revokeProfileImage();
+    this.dashboard = emptyDashboardView;
+    this.featureCards = [];
+    this.homeSummaries = [];
+    this.profile = null;
+    this.insurancePolicies = [];
+    this.session.set({ ...current, patientId: selected.patientId, practiceId: selected.practiceId ?? current.practiceId, providerId: selected.providerId, locationId: selected.locationId, chartId: selected.chartId });
+    this.profileMenuOpen = false;
+    this.activeTab = 'Home';
+    this.refreshDashboard();
+  }
+
+  private loadProfileSummary(): void {
+    const current = this.session.get();
+    if (!current?.patientId || this.profile?.id === current.patientId) return;
+    this.api.patientInfo(current.patientId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (response) => { this.profile = normalizePatientProfile(response, current.email) ?? null; this.loadPatientImage(this.profile?.imagePath); },
+    });
+  }
+
+  private loadPatientImage(path?: string): void {
+    this.revokeProfileImage();
+    if (!path) return;
+    this.api.patientImage(path).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        if (!blob.size || (!blob.type.startsWith('image/') && blob.type !== 'application/octet-stream')) return;
+        this.profileImageUrl = URL.createObjectURL(blob);
+        this.dashboard = { ...this.dashboard, patientImage: this.profileImageUrl };
+      },
+    });
+  }
+
+  private revokeProfileImage(): void {
+    if (this.profileImageUrl) URL.revokeObjectURL(this.profileImageUrl);
+    this.profileImageUrl = '';
+  }
+
+  protected notificationIsUnread(card: FeatureCard): boolean { return Boolean(card.id && !this.notificationReadIds.has(card.id)); }
+
+  protected markNotificationRead(card: FeatureCard): void {
+    if (!card.id) return;
+    this.notificationReadIds.add(card.id);
+    this.persistNotificationState();
+  }
+
+  protected markAllNotificationsRead(): void {
+    this.buildNotificationCards().forEach((card) => { if (card.id) this.notificationReadIds.add(card.id); });
+    this.persistNotificationState();
+  }
+
+  protected openNotification(card: FeatureCard): void {
+    this.markNotificationRead(card);
+    const target = card.record?.['target'];
+    if (typeof target === 'string' && ['Home', 'Appointments', 'Visits', 'Lab Summary', 'Messages'].includes(target)) this.selectMainTab(target as MainTab);
+  }
+
+  private buildNotificationCards(): FeatureCard[] {
+    const cards: FeatureCard[] = this.dashboard.appointments.map((appointment, index) => ({
+      id: `appointment-${index}-${appointment.time}`,
+      title: appointment.specialty,
+      record: { target: 'Appointments' },
+      fields: [{ label: 'Provider', value: appointment.doctor }, { label: 'Schedule', value: appointment.time }],
+    }));
+    this.homeSummaries.forEach((summary) => {
+      if (!/^\d+$/.test(summary.value) || Number(summary.value) < 1) return;
+      cards.push({ id: `summary-${summary.label}-${summary.value}`, title: summary.label, record: { target: 'Home' }, fields: [{ label: 'Records available', value: summary.value }] });
+    });
+    return cards;
+  }
+
+  private persistNotificationState(): void {
+    sessionStorage.setItem('maxcare.phr.notifications.read', JSON.stringify([...this.notificationReadIds]));
   }
 
   protected handleAuthenticated(): void {
