@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { finalize, map, Observable, shareReplay, switchMap, tap } from 'rxjs';
+import { catchError, finalize, map, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
 import { ApiClientService } from '../api/api-client.service';
 import { normalizeApiPayload, readText, isRecord } from '../api/api-normalizer';
 import { AuthSession } from '../api/api.types';
@@ -17,16 +17,20 @@ export class AuthService {
       map((response) => {
         const payload = normalizeApiPayload(response);
         if (!isRecord(payload)) throw new Error('Invalid authentication response.');
-        const accessToken = readText(payload, ['accessToken']);
-        const tokenType = readText(payload, ['tokenType']) ?? 'Bearer';
-        const userId = readText(payload, ['userId']);
+        const accessToken = readText(payload, ['accessToken', 'AccessToken', 'token', 'Token']);
+        const tokenType = readText(payload, ['tokenType', 'TokenType']) ?? 'Bearer';
+        const claims = accessToken ? decodeJwtClaims(accessToken) : undefined;
+        const userId = readText(payload, ['userId', 'user_id', 'UserId', 'userID', 'UserID'])
+          ?? readText(claims, ['userId', 'user_id', 'UserId', 'userID', 'UserID', 'sub']);
         if (!accessToken || !userId) throw new Error('Authentication response is missing required identifiers.');
         return {
           accessToken,
           tokenType,
           userId,
-          patientId: readText(payload, ['patientId']),
-          practiceId: readText(payload, ['practiceId']),
+          patientId: readText(payload, ['patientId', 'patient_id', 'PatientId', 'patientID', 'PatientID'])
+            ?? readText(claims, ['patientId', 'patient_id', 'PatientId', 'patientID', 'PatientID']),
+          practiceId: readText(payload, ['practiceId', 'practice_id', 'PracticeId', 'practiceID', 'PracticeID'])
+            ?? readText(claims, ['practiceId', 'practice_id', 'PracticeId', 'practiceID', 'PracticeID']),
         };
       }),
       tap((session) => this.sessions.set(session)),
@@ -36,10 +40,11 @@ export class AuthService {
           if (!isRecord(detail)) return session;
           return {
             ...session,
-            patientId: session.patientId ?? readText(detail, ['patientId', 'PatientId']),
-            practiceId: session.practiceId ?? readText(detail, ['practiceId', 'PracticeId']),
+            patientId: session.patientId ?? readText(detail, ['patientId', 'PatientId', 'patientID', 'PatientID']),
+            practiceId: session.practiceId ?? readText(detail, ['practiceId', 'PracticeId', 'practiceID', 'PracticeID']),
           };
         }),
+        catchError(() => of(session)),
       )),
       tap((session) => this.sessions.set(session)),
       finalize(() => this.loginRequest = null),
@@ -50,5 +55,17 @@ export class AuthService {
 
   getLoggedInUser(userId: string): Observable<unknown> {
     return this.api.post(`/phr/getPHRLogedInUserDetail/${encodeURIComponent(userId)}`);
+  }
+}
+
+export function decodeJwtClaims(token: string): Record<string, unknown> | undefined {
+  const encoded = token.split('.')[1];
+  if (!encoded) return undefined;
+  try {
+    const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(encoded.length / 4) * 4, '=');
+    const decoded: unknown = JSON.parse(globalThis.atob(normalized));
+    return isRecord(decoded) ? decoded : undefined;
+  } catch {
+    return undefined;
   }
 }

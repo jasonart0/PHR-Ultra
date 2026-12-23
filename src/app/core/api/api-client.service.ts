@@ -40,14 +40,22 @@ export class ApiClientService {
   private toFailure(error: unknown): ApiFailure {
     if (error instanceof HttpErrorResponse) {
       if (error.status === 0) return { status: 0, code: 'offline', message: 'The service is unreachable.' };
+      const backendMessage = this.readErrorMessage(error.error);
       if (error.status === 401 || error.status === 403) {
         this.session.clear();
-        return { status: error.status, code: 'unauthorized', message: 'Your session is no longer valid.' };
+        return { status: error.status, code: 'unauthorized', message: backendMessage ?? 'Your session is no longer valid.' };
       }
-      if (error.status >= 500) return { status: error.status, code: 'server', message: 'The service could not complete the request.' };
-      return { status: error.status, code: 'unknown', message: 'The request could not be completed.' };
+      if (error.status >= 500) return { status: error.status, code: 'server', message: backendMessage ?? 'The service could not complete the request.' };
+      return { status: error.status, code: 'unknown', message: backendMessage ?? 'The request could not be completed.' };
     }
     if (error instanceof Error && error.name === 'TimeoutError') return { status: 0, code: 'timeout', message: 'The request timed out.' };
     return { status: 0, code: 'unknown', message: 'An unexpected request error occurred.' };
+  }
+
+  private readErrorMessage(body: unknown): string | undefined {
+    if (typeof body === 'string' && body.trim()) return body.trim();
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+    const value = (body as Record<string, unknown>)['message'] ?? (body as Record<string, unknown>)['Message'];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 }

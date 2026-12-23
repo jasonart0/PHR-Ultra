@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize, take, timeout, TimeoutError } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { PasswordRecoveryService } from '../core/auth/password-recovery.service';
+import { ApiFailure } from '../core/api/api.types';
 
 type AuthMode = 'login' | 'forgot' | 'otp' | 'reset' | 'change';
 
@@ -27,10 +28,11 @@ export class AuthPortal {
   protected error = '';
   protected notice = '';
   protected resetTicket = '';
+  protected showLoginPassword = false;
 
   protected readonly loginForm = this.forms.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(8)]],
+    password: ['', Validators.required],
   });
 
   protected readonly emailForm = this.forms.nonNullable.group({
@@ -56,13 +58,14 @@ export class AuthPortal {
   protected submitLogin(): void {
     if (this.loginForm.invalid || this.busy) {
       this.loginForm.markAllAsTouched();
+      this.error = 'Enter a valid email address and password.';
       return;
     }
     this.startRequest();
     const { email, password } = this.loginForm.getRawValue();
     this.auth.login(email, password).pipe(finalize(() => this.busy = false)).subscribe({
       next: () => this.authenticated.emit(),
-      error: () => this.error = 'Email or password is incorrect, or the service is unavailable.',
+      error: (failure: ApiFailure) => this.error = failure.message || 'Login could not be completed.',
     });
   }
 
